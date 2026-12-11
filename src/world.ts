@@ -21,8 +21,8 @@ const LENGTH: Record<Phase, number> = { calm: CALM, warn: WARN, flip: FLIP, sett
 export interface Level { id: string; name: string; blurb: string; bots: number; skill: [number, number]; seed: [number, number]; start: number; escapes: number }
 export const LEVELS: Level[] = [
   { id: 'easy', name: 'Easy', blurb: 'Sleepy blobs. They notice you late and rarely dash. You get one free escape.', bots: 18, skill: [0, 0.25], seed: [12, 65], start: 40, escapes: 1 },
-  { id: 'normal', name: 'Normal', blurb: 'Blobs that hunt, run away and dash. You get one free escape.', bots: 22, skill: [0.15, 0.45], seed: [14, 75], start: 36, escapes: 1 },
-  { id: 'hard', name: 'Hard', blurb: 'Sharp blobs that lead their targets and plan for the Flip. No free escape.', bots: 24, skill: [0.5, 0.85], seed: [14, 110], start: 36, escapes: 0 },
+  { id: 'normal', name: 'Normal', blurb: 'Blobs that hunt, run away and dash. You get one free escape.', bots: 22, skill: [0.25, 0.55], seed: [14, 80], start: 34, escapes: 1 },
+  { id: 'hard', name: 'Hard', blurb: 'Sharp blobs that lead their targets and plan for the Flip. No free escape.', bots: 24, skill: [0.45, 0.75], seed: [14, 100], start: 40, escapes: 0 },
 ];
 
 export interface Blob {
@@ -104,7 +104,7 @@ export class World {
 
   addPlayer(name: string, color: number) { 
     this.mine = color; for (const b of this.blobs) if (b.color === color) b.color = this.hue();
-    const me = this.add({ name: name || 'You', color, safe: 5, m: this.level.start, escapes: this.level.escapes });
+    const me = this.add({ name: name || 'You', color, safe: 9, m: this.level.start, escapes: this.level.escapes });
     for (let i = 0; i < 14; i++) { // something to eat right away
       const a = i / 14 * 6.283 + this.rnd() * 0.4, d = 110 + this.rnd() * 170;
       this.drops.push({ x: me.x + Math.cos(a) * d, y: me.y + Math.sin(a) * d, v: i % 5 ? 1 : 2, c: i % COLORS.length, t: this.time, owner: 0 });
@@ -202,7 +202,7 @@ export class World {
     const L = this.blobs;
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
       const big = L[i].m >= L[j].m ? L[i] : L[j], small = big === L[i] ? L[j] : L[i];
-      if (!big.alive || !small.alive || big.safe > 0 || small.safe > 0) continue;
+      if (!big.alive || !small.alive || (this.phase === 'flip' ? big : small).safe > 0) continue; // a safe blob can't be hurt, but it can still eat
       const R = radiusOf(big.m), r = radiusOf(small.m), dx = small.x - big.x, dy = small.y - big.y, d = Math.hypot(dx, dy) || 0.01;
       if (d > R + r) continue;
       if (big.m < small.m * EAT_RATIO) { // evenly matched: squash against each other
