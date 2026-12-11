@@ -1,9 +1,10 @@
-import { World, SIZE, COLORS, radiusOf, clamp, type Blob, type Drop } from './world';
+import { World, SIZE, DASH_CD, COLORS, radiusOf, clamp, type Blob, type Drop } from './world';
 
 const shade = (hex: string, k: number) => { const n = parseInt(hex.slice(1), 16), f = (c: number) => Math.round(k < 0 ? c * (1 + k) : c + (255 - c) * k); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; };
 const DARK = COLORS.map(c => shade(c, -0.28)), LITE = COLORS.map(c => shade(c, 0.45));
 const INK = '#241d38';
 interface Part { x: number; y: number; vx: number; vy: number; r: number; c: string; t: number; life: number }
+interface Ring { x: number; y: number; r: number; c: string; t: number }
 interface Text { x: number; y: number; s: string; c: string; t: number }
 interface Gulped { by: Blob; x: number; y: number; m: number; c: number; t: number }
 const STAIN = 900; // resolution of the paint that soaks into the paper
@@ -11,9 +12,9 @@ const STAIN = 900; // resolution of the paint that soaks into the paper
 export class Renderer {
   ctx: CanvasRenderingContext2D; w = 0; h = 0; dpr = 1;
   cam = { x: SIZE / 2, y: SIZE / 2, z: 0.5 };
-  shake = 0;
+  shake = 0; punch = 0;
   private stain: HTMLCanvasElement; private sc: CanvasRenderingContext2D;
-  private parts: Part[] = []; private texts: Text[] = []; private gulped: Gulped[] = [];
+  private parts: Part[] = []; private texts: Text[] = []; private gulped: Gulped[] = []; private rings: Ring[] = [];
   private sprites: HTMLCanvasElement[] = [];
   private dark = 0; private fade = 0; private dab = 0;
 
@@ -33,7 +34,7 @@ export class Renderer {
     this.w = innerWidth; this.h = innerHeight; this.dpr = Math.min(devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
   }
-  reset() { this.sc.clearRect(0, 0, STAIN, STAIN); this.parts = []; this.texts = []; this.gulped = []; this.dark = 0; }
+  reset() { this.sc.clearRect(0, 0, STAIN, STAIN); this.parts = []; this.texts = []; this.gulped = []; this.rings = []; this.dark = 0; this.punch = 0; }
 
   splat(x: number, y: number, r: number, color: number) {
     const k = STAIN / SIZE, g = this.sc; g.globalAlpha = 0.5; g.fillStyle = COLORS[color];
@@ -48,12 +49,21 @@ export class Renderer {
   text(x: number, y: number, s: string, c: string) { this.texts.push({ x, y, s, c, t: 0 }); }
   gulp(by: Blob, b: Blob) { this.gulped.push({ by, x: b.x, y: b.y, m: b.m, c: b.color, t: 0 }); }
 
+  ring(x: number, y: number, r: number, color: number) { this.rings.push({ x, y, r, c: COLORS[color], t: 0 }); }
+  /** jump straight to a spot */
+  frame(x: number, y: number, r: number) { this.cam.z = this.zoomFor(r); this.cam.x = x; this.cam.y = y; }
+  /** keep the view on the page: only a sliver of desk shows past an edge */
+  private hold(v: number, half: number, lo: number, hi: number) { const a = half - lo, b = SIZE - half + hi; return a > b ? (a + b) / 2 : clamp(v, a, b); }
   private zoomFor(r: number) { const s = Math.min(this.w, this.h); return s / ((s < 560 ? 430 : 560) + r * 5.2); }
 
   draw(world: World, me: Blob | null, focus: { x: number; y: number; r: number }, dt: number) {
     const { ctx: g, cam, w, h } = this, t = world.time, flipped = world.phase === 'flip';
     const k = 1 - Math.exp(-dt * 7);
-    cam.x += (focus.x - cam.x) * k; cam.y += (focus.y - cam.y) * k; cam.z += (this.zoomFor(focus.r) - cam.z) * (1 - Math.exp(-dt * 2));
+    cam.z += (this.zoomFor(focus.r) - cam.z) * (1 - Math.exp(-dt * 2));
+    const phone = Math.min(w, h) < 560, z = cam.z;
+    cam.x += (this.hold(focus.x, w / 2 / z, 28 / z, 28 / z) - cam.x) * k;
+    cam.y += (this.hold(focus.y, h / 2 / z, (phone ? 70 : 34) / z, (phone ? 110 : 34) / z) - cam.y) * k;
+    this.punch = Math.max(0, this.punch - dt * 4); cam.z *= 1 + this.punch * 0.05;
     this.dark = clamp(this.dark + (flipped ? dt : -dt) / 0.55, 0, 1);
     this.shake = Math.max(0, this.shake - dt * 30);
     const sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
@@ -110,6 +120,10 @@ export class Renderer {
       const s = this.gulped[i]; s.t += dt / 0.28; if (s.t >= 1) { this.gulped.splice(i, 1); continue; }
       g.globalAlpha = 1 - s.t * 0.4; g.fillStyle = COLORS[s.c]; g.beginPath(); g.arc(s.x + (s.by.x - s.x) * s.t, s.y + (s.by.y - s.y) * s.t, radiusOf(s.m) * (1 - s.t), 0, 7); g.fill(); g.globalAlpha = 1;
     }
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const s = this.rings[i]; s.t += dt / 0.45; if (s.t >= 1) { this.rings.splice(i, 1); continue; }
+      g.globalAlpha = (1 - s.t) * 0.8; g.strokeStyle = s.c; g.lineWidth = s.r * 0.22 * (1 - s.t); g.beginPath(); g.arc(s.x, s.y, s.r * (1 + s.t * 1.3), 0, 7); g.stroke(); g.globalAlpha = 1;
+    }
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i]; p.t += dt / p.life; if (p.t >= 1) { this.parts[i] = this.parts[this.parts.length - 1]; this.parts.pop(); continue; }
       p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - dt * 3; p.vy *= 1 - dt * 3;
@@ -120,8 +134,26 @@ export class Renderer {
       const x = this.texts[i]; x.t += dt; if (x.t > 1.1) { this.texts.splice(i, 1); continue; }
       g.globalAlpha = Math.min(1, (1.1 - x.t) * 3); this.label(x.s, x.x, x.y - x.t * 46 / cam.z, 21 / cam.z, x.c); g.globalAlpha = 1;
     }
+    if (me) this.warnings(world, me);
   }
 
+  /** red arrows at the rim for anything nearby, off screen, that could hurt you */
+  private warnings(world: World, me: Blob) {
+    const { ctx: g, cam, w, h } = this, m = 20;
+    const px = (me.x - cam.x) * cam.z + w / 2, py = (me.y - cam.y) * cam.z + h / 2;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    for (const b of world.blobs) {
+      if (b === me || b.safe > 0 || world.relation(me, b) >= 0 || (b.tiny && me.m > 60)) continue;
+      const X = (b.x - cam.x) * cam.z + w / 2, Y = (b.y - cam.y) * cam.z + h / 2, r = radiusOf(b.m) * cam.z * 0.5;
+      if (X > -r && X < w + r && Y > -r && Y < h + r) continue;
+      const gap = Math.hypot(b.x - me.x, b.y - me.y) - radiusOf(b.m) - radiusOf(me.m), near = 1 - gap / 620;
+      if (near <= 0.05) continue;
+      const dx = X - px, dy = Y - py, f = Math.min(dx > 0 ? (w - m - px) / dx : dx < 0 ? (m - px) / dx : 9, dy > 0 ? (h - m - py) / dy : dy < 0 ? (m - py) / dy : 9);
+      const u = 9 + near * 9;
+      g.save(); g.translate(clamp(px + dx * f, m, w - m), clamp(py + dy * f, m, h - m)); g.rotate(Math.atan2(dy, dx)); g.globalAlpha = 0.45 + near * 0.55;
+      g.fillStyle = '#e8283a'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); g.moveTo(u, 0); g.lineTo(-u * 0.7, u); g.lineTo(-u * 0.25, 0); g.lineTo(-u * 0.7, -u); g.closePath(); g.stroke(); g.fill(); g.restore();
+    }
+  }
   private label(s: string, x: number, y: number, px: number, fill = '#fff') {
     const g = this.ctx; g.font = `700 ${px}px ui-rounded, 'Segoe UI', system-ui, sans-serif`; g.lineWidth = px * 0.2; g.strokeStyle = '#2a2340'; g.strokeText(s, x, y); g.fillStyle = fill; g.fillText(s, x, y);
   }
@@ -135,6 +167,7 @@ export class Renderer {
     const sp = Math.hypot(b.vx + b.ix, b.vy + b.iy), dir = sp > 8 ? Math.atan2(b.vy + b.iy, b.vx + b.ix) : Math.atan2(b.dy, b.dx);
     const st = Math.min(0.2, sp / 2600), N = clamp(Math.round(12 + px / 5), 14, 36), dg = world.phase === 'warn' ? 1.7 : 1;
     if (b.safe > 0 && b === me) { g.strokeStyle = '#1fa79b'; g.lineWidth = 3 / z; g.setLineDash([8 / z, 6 / z]); g.beginPath(); g.arc(b.x, b.y, R + 10 / z, 0, 7); g.stroke(); g.setLineDash([]); }
+    if (b === me && b.dashCd > 0) { g.strokeStyle = world.phase === 'flip' ? 'rgba(255,255,255,.6)' : 'rgba(42,35,64,.45)'; g.lineWidth = 3 / z; g.beginPath(); g.arc(b.x, b.y, R + 9 / z, -1.571, -1.571 + 6.283 * (1 - b.dashCd / DASH_CD)); g.stroke(); }
     if (rel < 0) { g.strokeStyle = 'rgba(232,40,50,.9)'; g.lineWidth = 2.6 / z; g.beginPath(); g.arc(b.x, b.y, R * 1.06 + 5 / z, 0, 7); g.stroke(); }
     const ca = Math.cos(dir), sa = Math.sin(dir), P: [number, number][] = [];
     for (let i = 0; i < N; i++) {

@@ -16,6 +16,7 @@ describe('swallowing', () => {
   it('the bigger swallows the smaller', () => { const { w, a, b } = pair(100, 40); w.step(1 / 60); expect(b.alive).toBe(false); expect(a.m).toBeCloseTo(134, 0); expect(a.swallowed).toBe(1); });
   it('near-equals bump instead', () => { const { w, a, b } = pair(100, 92, 20); step(w, 1); expect(a.alive && b.alive).toBe(true); expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(40); });
   it('a mere touch is not enough', () => { const { w, b } = pair(100, 40, radiusOf(100)); w.step(1 / 60); expect(b.alive).toBe(true); });
+  it('a free escape saves you once', () => { const { w, a, b } = pair(100, 40); b.escapes = 1; w.step(1 / 60); expect(b.alive).toBe(true); expect(b.safe).toBeGreaterThan(2); b.safe = 0; b.x = a.x; b.y = a.y; b.ix = b.iy = 0; w.step(1 / 60); expect(b.alive).toBe(false); });
   it('fresh blobs are safe', () => { const { w, b } = pair(100, 40); b.safe = 1; w.step(1 / 60); expect(b.alive).toBe(true); });
 });
 describe('the Flip', () => {

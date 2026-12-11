@@ -17,7 +17,7 @@ let best = store.get<Record<string, number>>('best', {});
 let games = store.get('games', 0);
 let world = new World(level, seed()), me: Blob | null = null;
 let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
-let bestRank = 99, deadAt = 0, focus = { x: SIZE / 2, y: SIZE / 2, r: 160 }, milestone = 0, lastTick = 0, killer = '';
+let bestRank = 99, deadAt = 0, focus = { x: SIZE / 2, y: SIZE / 2, r: 160 }, milestone = 0, lastTick = 0, killer = '', hold = 0, streak = 0, streakAt = -9, topped = 9;
 const touch = matchMedia('(pointer: coarse)').matches; if (touch) document.body.classList.add('touch');
 const fmt = (n: number) => Math.floor(n).toLocaleString('en-US');
 
@@ -46,8 +46,8 @@ function start() {
   initAudio(); setSound(sound);
   world = new World(level, seed()); R.reset(); toastEnd = 0;
   me = world.addPlayer('You', color);
-  bestRank = 99; milestone = 0; lastTick = 0; killer = ''; state = 'play'; pointer.on = false; stickEnd();
-  R.cam.x = me.x; R.cam.y = me.y;
+  bestRank = 99; milestone = 0; lastTick = 0; killer = ''; hold = 0; streak = 0; streakAt = -9; topped = 9; shown = 0; state = 'play'; pointer.on = false; stickEnd();
+  R.frame(me.x, me.y, radiusOf(me.m));
   games++; store.set('games', games);
   show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setFlip(false); setPlaying(true); boardT = 0;
   tips = games > 3 ? [] : [
@@ -71,7 +71,7 @@ function toMenu() { state = 'menu'; me = null; setPlaying(false); $('hud').hidde
 function pause() { if (state !== 'play') return; state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); show('paused'); }
 function resume() { if (state !== 'paused') return; state = 'play'; initAudio(); setPlaying(true); show(null); last = performance.now(); (document.activeElement as HTMLElement | null)?.blur(); }
 $('play').onclick = start; $('again').onclick = start; $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
-$('quit').onclick = () => { if (state === 'paused') { killer = ''; over(); } };
+$('quit').onclick = () => { if (state === 'paused' && me) { killer = ''; const gone = me; gone.alive = false; world.blobs = world.blobs.filter(b => b !== gone); over(); } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); suspend(document.hidden); });
 
 // ---------- input ----------
@@ -127,7 +127,7 @@ function aim() {
 }
 
 // ---------- HUD ----------
-let tips: [number, string][] = [], toastEnd = 0, boardT = 0;
+let tips: [number, string][] = [], toastEnd = 0, boardT = 0, shown = 0;
 function toast(s: string, ms = 3000) { $('toast').textContent = s; $('toast').classList.add('show'); toastEnd = performance.now() + ms; }
 function banner(big: string, small: string) { const b = $('banner'); b.innerHTML = `${big}<small>${small}</small>`; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 const map = $<HTMLCanvasElement>('map').getContext('2d')!;
@@ -138,11 +138,20 @@ function hud(dt: number) {
   $('clock').className = 'flipclock ' + ph; $('clock-n').textContent = '' + Math.ceil(left); $('clock-l').textContent = ph === 'flip' ? 'FLIP!' : 'FLIP IN';
   $('ring').style.strokeDashoffset = '' + (100 - left / total * 100);
   if (!me) return;
-  $('size').textContent = fmt(me.m); $('ate').textContent = '' + me.swallowed;
+  const now = Math.floor(me.m), el = $('size');
+  if (now > shown && shown && state === 'play') { el.classList.remove('up'); void el.offsetWidth; el.classList.add('up'); } shown = now;
+  el.textContent = fmt(me.m); $('ate').textContent = '' + me.swallowed;
   ($('dash').firstElementChild as HTMLElement).style.height = me.m < DASH_MIN ? '0' : (1 - me.dashCd / DASH_CD) * 100 + '%';
   boardT -= dt; if (boardT > 0) return; boardT = 0.25;
   const L = world.ranked(), i = L.indexOf(me), n = R.w < 561 ? 4 : 8;
-  if (i >= 0) { $('rank').textContent = `#${i + 1}`; if (world.time - me.born > 1) bestRank = Math.min(bestRank, i + 1); }
+  if (i >= 0) { $('rank').textContent = `#${i + 1}`; if (world.time - me.born > 1) {
+    bestRank = Math.min(bestRank, i + 1);
+    if (i < 3 && i < topped && state === 'play') { if (world.time - me.born > 4) { topped = i; toast(i ? `You’re #${i + 1}!` : 'You’re #1! Keep the crown', 2000); sfx.star(); } }
+  } }
+  for (const id of ['board', 'stats']) { // see-through when you are underneath
+    const r = $(id).getBoundingClientRect(), x = (me.x - R.cam.x) * R.cam.z + R.w / 2, y = (me.y - R.cam.y) * R.cam.z + R.h / 2, q = radiusOf(me.m) * R.cam.z + 14;
+    $(id).classList.toggle('thin', x > r.left - q && x < r.right + q && y > r.top - q && y < r.bottom + q);
+  }
   const row = (b: Blob, k: number, x = '') => `<li class="${b === me ? 'me ' : ''}${x}"><span class="n">${k + 1}</span><i style="background:${COLORS[b.color]}"></i><span>${b.name}</span><span class="sc">${fmt(b.m)}</span></li>`;
   $('board').innerHTML = L.slice(0, n).map((b, k) => row(b, k)).join('') + (i >= n ? row(me, i, 'gap') : '');
   const s = 160 / SIZE; map.clearRect(0, 0, 160, 160);
@@ -164,11 +173,17 @@ function events() {
     } else if (e.type === 'swallow') {
       R.gulp(e.by, e.b); R.splat(e.b.x, e.b.y, radiusOf(e.b.m) * 1.1, e.b.color);
       if (near(e.b)) R.burst(e.b.x, e.b.y, e.b.color, 14, 260, 8);
-      if (e.by === me) { sfx.swallow(); R.text(e.b.x, e.b.y, '+' + Math.max(1, Math.round(e.b.m * 0.85)), '#fff'); R.shake = Math.min(8, 2 + e.b.m / 40); navigator.vibrate?.(20); }
+      if (e.by === me) { sfx.swallow(); 
+        streak = world.time - streakAt < 6 ? streak + 1 : 1; streakAt = world.time;
+        R.text(e.b.x, e.b.y, '+' + Math.max(1, Math.round(e.b.m * 0.85)) + (streak > 1 ? `  ×${streak}` : ''), streak > 1 ? '#ffd94a' : '#fff');
+        R.ring(me.x, me.y, radiusOf(me.m), e.b.color); R.punch = e.b.tiny ? 0.4 : 1; hold = e.b.tiny ? 0.03 : 0.08;
+        R.shake = Math.min(8, 2 + e.b.m / 40); navigator.vibrate?.(20); }
       if (e.b === me) { killer = e.by.name; state = 'dying'; deadAt = performance.now(); focus = { x: e.by.x, y: e.by.y, r: radiusOf(e.by.m) }; sfx.die(); R.shake = 14; setPlaying(false); stickEnd(); navigator.vibrate?.(80); }
+    } else if (e.type === 'slip') {
+      if (e.b === me) { toast('Slipped free! That was your one escape', 3000); sfx.ouch(); sfx.dash(); hold = 0.1; R.shake = 12; R.ring(me.x, me.y, radiusOf(me.m) * 1.2, me.color); R.burst(me.x, me.y, me.color, 16, 320, 8); navigator.vibrate?.(60); }
     } else if (e.type === 'bite') {
       R.splat(e.b.x, e.b.y, radiusOf(e.amt), e.b.color); if (near(e.b)) R.burst((e.b.x + e.by.x) / 2, (e.b.y + e.by.y) / 2, e.b.color, 10, 240, 7);
-      if (e.by === me) { sfx.bite(); R.text(me.x, me.y - radiusOf(me.m), '+' + Math.round(e.amt), '#ffd94a'); R.shake = 4; }
+      if (e.by === me) { sfx.bite(); hold = 0.05; R.punch = 0.6; R.ring(me.x, me.y, radiusOf(me.m), e.b.color); R.text(me.x, me.y - radiusOf(me.m), '+' + Math.round(e.amt), '#ffd94a'); R.shake = 4; }
       else if (e.b === me) { sfx.ouch(); R.text(me.x, me.y - radiusOf(me.m), '−' + Math.round(e.amt), '#ff6b6b'); R.shake = 8; navigator.vibrate?.(40); }
     } else if (e.type === 'dash') { if (e.b === me) sfx.dash(); if (near(e.b)) R.burst(e.b.x - e.b.dx * radiusOf(e.b.m), e.b.y - e.b.dy * radiusOf(e.b.m), e.b.color, 5, 120, 6); }
     else if (e.type === 'drop' && e.b === me) { sfx.drop(); R.burst(me.x + me.dx * radiusOf(me.m), me.y + me.dy * radiusOf(me.m), e.c, 2, 70, 4); }
@@ -180,7 +195,8 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = clamp((now - last) / 1000, 0, 0.1); last = now;
   if (state !== 'paused') {
-    acc += dt * (state === 'dying' ? 0.35 : 1);
+    hold = Math.max(0, hold - dt); // a tiny pause sells a big gulp
+    acc += dt * (state === 'dying' ? 0.35 : hold > 0 ? 0.15 : 1);
     if (state === 'play') aim();
     for (let n = 0; acc >= 1 / 60 && n < 5; n++) { acc -= 1 / 60; world.step(1 / 60); events(); }
     if (acc > 0.1) acc = 0;

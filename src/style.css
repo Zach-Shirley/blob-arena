@@ -8,6 +8,8 @@ body { touch-action: none; user-select: none; -webkit-user-select: none; }
 #scene { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+#size { display: inline-block; } #size.up { animation: up .22s; } @keyframes up { 40% { transform: scale(1.2); color: var(--red); } }
+.card { transition: opacity .2s; } .card.thin { opacity: .3; }
 small, .dim { color: var(--dim); }
 
 .hud { position: fixed; inset: 0; pointer-events: none; }
@@ -78,5 +80,5 @@ h2 { margin: 0 0 12px; font-size: 27px; font-weight: 900; }
   .flipclock { margin-left: -31px; width: 62px; height: 62px; left: 49%; } .flipclock b { top: 24px; font-size: 20px; } .flipclock small { top: 13px; font-size: 7.5px; }
 }
 @media (max-height: 520px) { h1 { font-size: 32px; } .tag { margin: 4px 0 8px; } .banner { top: 18%; } }
-@media (min-width: 561px) { .toast { top: 100px; } }
-@media (prefers-reduced-motion: reduce) { .flipclock.warn, .panel { animation: none; } }
+@media (min-width: 561px) { #map { width: 124px; height: 124px; } .toast { top: 100px; } }
+@media (prefers-reduced-motion: reduce) { .flipclock.warn, .panel, #size.up { animation: none; } }

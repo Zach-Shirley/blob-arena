@@ -7,6 +7,7 @@ export const DROPLETS = 12;        // slow little blobs, always around, that any
 export const DASH_CD = 1.4;
 export const DASH_MIN = 14;
 export const BITE_GAP = 1.2;       // a bitten blob can't be bitten again for this long
+export const FIRST_CALM = 18;     // the first Flip comes sooner, so a new player meets it inside half a minute
 export const CALM = 26, WARN = 4, FLIP = 9, SETTLE = 1.2;
 export const COLORS = ['#e8483f', '#f2902b', '#f0bf1d', '#58b04a', '#1fa79b', '#3b7fe0', '#8256d0', '#e0609f'];
 
@@ -17,18 +18,18 @@ export type Phase = 'calm' | 'warn' | 'flip' | 'settle';
 const NEXT: Record<Phase, Phase> = { calm: 'warn', warn: 'flip', flip: 'settle', settle: 'calm' };
 const LENGTH: Record<Phase, number> = { calm: CALM, warn: WARN, flip: FLIP, settle: SETTLE };
 
-export interface Level { id: string; name: string; blurb: string; bots: number; skill: [number, number]; seed: [number, number]; start: number }
+export interface Level { id: string; name: string; blurb: string; bots: number; skill: [number, number]; seed: [number, number]; start: number; escapes: number }
 export const LEVELS: Level[] = [
-  { id: 'easy', name: 'Easy', blurb: 'Sleepy blobs. They notice you late and rarely dash.', bots: 18, skill: [0, 0.2], seed: [12, 55], start: 40 },
-  { id: 'normal', name: 'Normal', blurb: 'Blobs that hunt, run away and dash.', bots: 22, skill: [0.25, 0.6], seed: [14, 90], start: 30 },
-  { id: 'hard', name: 'Hard', blurb: 'Sharp blobs that lead their targets and plan for the Flip.', bots: 25, skill: [0.7, 1], seed: [16, 180], start: 24 },
+  { id: 'easy', name: 'Easy', blurb: 'Sleepy blobs. They notice you late and rarely dash. You get one free escape.', bots: 18, skill: [0, 0.25], seed: [12, 65], start: 40, escapes: 1 },
+  { id: 'normal', name: 'Normal', blurb: 'Blobs that hunt, run away and dash. You get one free escape.', bots: 22, skill: [0.15, 0.45], seed: [14, 75], start: 36, escapes: 1 },
+  { id: 'hard', name: 'Hard', blurb: 'Sharp blobs that lead their targets and plan for the Flip. No free escape.', bots: 24, skill: [0.5, 0.85], seed: [14, 110], start: 36, escapes: 0 },
 ];
 
 export interface Blob {
   id: number; name: string; color: number; bot: boolean; tiny: boolean; skill: number;
   x: number; y: number; vx: number; vy: number; ix: number; iy: number;
   m: number; dx: number; dy: number; thr: number;
-  dashCd: number; safe: number; bitten: number; alive: boolean;
+  dashCd: number; safe: number; escapes: number; bitten: number; alive: boolean;
   swallowed: number; bites: number; peak: number; born: number; gulp: number;
   think: number; chase: number; chaseT: number; skip: number; skipT: number; wander: number;
 }
@@ -37,6 +38,7 @@ export type Ev =
   | { type: 'drop'; b: Blob; v: number; c: number }
   | { type: 'swallow'; by: Blob; b: Blob }
   | { type: 'bite'; by: Blob; b: Blob; amt: number }
+  | { type: 'slip'; by: Blob; b: Blob }
   | { type: 'dash'; b: Blob }
   | { type: 'phase'; phase: Phase };
 
@@ -44,9 +46,11 @@ const NAMES = ['Dab', 'Smudge', 'Doodle', 'Splotch', 'Drizzle', 'Pastel', 'Inky'
 
 export class World {
   blobs: Blob[] = []; drops: Drop[] = []; events: Ev[] = [];
-  time = 0; phase: Phase = 'calm'; left = CALM;
+  time = 0; phase: Phase = 'calm'; left = FIRST_CALM;
   private rs: number; private nid = 1; private respawn: number[] = []; private owed = 0;
-  readonly maxDrops = 500;
+  private mine = -1; // the player's colour, which nobody else wears
+  private patch = { x: 0, y: 0, n: 0 };
+  readonly maxDrops = 620;
 
   constructor(public level: Level, seed = 1) {
     this.rs = (seed >>> 0) || 1;
@@ -65,9 +69,15 @@ export class World {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
+  private hue() { const c = (this.rnd() * COLORS.length) | 0; return c === this.mine ? (c + 1) % COLORS.length : c; }
   private scatter() {
     const q = this.rnd();
-    this.drops.push({ x: 30 + this.rnd() * (SIZE - 60), y: 30 + this.rnd() * (SIZE - 60), v: q < 0.8 ? 1 : q < 0.97 ? 2 : 5, c: (this.rnd() * COLORS.length) | 0, t: this.time, owner: 0 });
+    let x = 30 + this.rnd() * (SIZE - 60), y = 30 + this.rnd() * (SIZE - 60);
+    if (this.rnd() < 0.45) { // a good share lands in puddles, so there is always somewhere worth heading
+      const p = this.patch; if (p.n-- <= 0) { p.x = clamp(x, 220, SIZE - 220); p.y = clamp(y, 220, SIZE - 220); p.n = 14; }
+      const a = this.rnd() * 6.283, d = Math.sqrt(this.rnd()) * 150; x = p.x + Math.cos(a) * d; y = p.y + Math.sin(a) * d;
+    }
+    this.drops.push({ x, y, v: q < 0.8 ? 1 : q < 0.97 ? 2 : 5, c: (this.rnd() * COLORS.length) | 0, t: this.time, owner: 0 });
   }
 
   /** the emptiest of a handful of spots */
@@ -86,26 +96,34 @@ export class World {
     const [x, y] = this.spot(), a = this.rnd() * 6.283;
     const b: Blob = {
       id: this.nid++, name: 'You', color: 0, bot: false, tiny: false, skill: 0.5, x, y, vx: 0, vy: 0, ix: 0, iy: 0, m: 20,
-      dx: Math.cos(a), dy: Math.sin(a), thr: 0, dashCd: 0, safe: 0, bitten: 0, alive: true, swallowed: 0, bites: 0,
+      dx: Math.cos(a), dy: Math.sin(a), thr: 0, dashCd: 0, safe: 0, escapes: 0, bitten: 0, alive: true, swallowed: 0, bites: 0,
       peak: 0, born: this.time, gulp: 0, think: this.rnd() * 0.4, chase: 0, chaseT: 0, skip: 0, skipT: 0, wander: a, ...p,
     };
     b.peak = b.m; this.blobs.push(b); return b;
   }
 
-  addPlayer(name: string, color: number) { return this.add({ name: name || 'You', color, safe: 5, m: this.level.start }); }
+  addPlayer(name: string, color: number) { 
+    this.mine = color; for (const b of this.blobs) if (b.color === color) b.color = this.hue();
+    const me = this.add({ name: name || 'You', color, safe: 5, m: this.level.start, escapes: this.level.escapes });
+    for (let i = 0; i < 14; i++) { // something to eat right away
+      const a = i / 14 * 6.283 + this.rnd() * 0.4, d = 110 + this.rnd() * 170;
+      this.drops.push({ x: me.x + Math.cos(a) * d, y: me.y + Math.sin(a) * d, v: i % 5 ? 1 : 2, c: i % COLORS.length, t: this.time, owner: 0 });
+    }
+    return me;
+  }
 
   addBot(m: number) {
     const used = new Set(this.blobs.filter(b => b.alive).map(b => b.name));
     const free = NAMES.filter(n => !used.has(n));
     const name = free.length ? free[(this.rnd() * free.length) | 0] : 'Blob';
     const [lo, hi] = this.level.skill;
-    return this.add({ name, color: (this.rnd() * COLORS.length) | 0, bot: true, skill: lo + (hi - lo) * this.rnd(), m, thr: 1, safe: this.time > 0 ? 1.5 : 0 });
+    return this.add({ name, color: this.hue(), bot: true, skill: lo + (hi - lo) * this.rnd(), m, thr: 1, safe: this.time > 0 ? 1.5 : 0 });
   }
 
   private addDroplet() { // anywhere will do, as long as nobody is sitting on it
     let x = 0, y = 0;
     for (let i = 0; i < 6; i++) { x = 200 + this.rnd() * (SIZE - 400); y = 200 + this.rnd() * (SIZE - 400); if (this.blobs.every(b => Math.hypot(b.x - x, b.y - y) > radiusOf(b.m) + 120)) break; }
-    this.add({ name: '', color: (this.rnd() * COLORS.length) | 0, bot: true, tiny: true, skill: 0.1, m: 11 + this.rnd() * 5, x, y });
+    this.add({ name: '', color: this.hue(), bot: true, tiny: true, skill: 0.1, m: 11 + this.rnd() * 5, x, y });
   }
 
   ranked() { return this.blobs.filter(b => b.alive && !b.tiny).sort((a, b) => b.m - a.m); }
@@ -137,10 +155,10 @@ export class World {
 
     for (const b of this.blobs) if (b.alive && b.bot) this.brain(b, dt);
     for (const b of this.blobs) if (b.alive) this.move(b, dt);
-    this.collectDrops();
+    this.collectDrops(dt);
     this.meet(dt);
 
-    this.owed = Math.min(20, this.owed + 12 * dt);
+    this.owed = Math.min(20, this.owed + 16 * dt);
     while (this.owed >= 1) { this.owed--; if (this.drops.length < this.maxDrops) this.scatter(); }
     for (let i = this.respawn.length - 1; i >= 0; i--) if (this.time >= this.respawn[i]) {
       this.respawn.splice(i, 1);
@@ -162,14 +180,16 @@ export class World {
     b.peak = Math.max(b.peak, b.m);
   }
 
-  private collectDrops() {
+  private collectDrops(dt: number) {
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       for (const b of this.blobs) {
         if (!b.alive || b.tiny) continue;
-        const r = radiusOf(b.m) + 6, dx = b.x - d.x, dy = b.y - d.y;
-        if (dx > r || dx < -r || dy > r || dy < -r || dx * dx + dy * dy > r * r) continue;
+        const r = radiusOf(b.m) + 6, q = r + 34, dx = b.x - d.x, dy = b.y - d.y;
+        if (dx > q || dx < -q || dy > q || dy < -q || dx * dx + dy * dy > q * q) continue;
         if (d.owner === b.id && this.time - d.t < 0.7) continue;
+        const gap = Math.hypot(dx, dy);
+        if (gap > r) { const k = 330 * dt / gap; d.x += dx * k; d.y += dy * k; break; } // wet paint runs together
         b.m += d.v; b.gulp = Math.max(b.gulp, 0.35);
         this.events.push({ type: 'drop', b, v: d.v, c: d.c });
         this.drops[i] = this.drops[this.drops.length - 1]; this.drops.pop();
@@ -196,6 +216,10 @@ export class World {
           this.events.push({ type: 'bite', by: small, b: big, amt });
         }
       } else if (this.phase !== 'settle' && d < R - r * 0.3) {
+        if (small.escapes > 0) { // squirts out of the mouth, once
+          small.escapes--; small.safe = 3; small.ix = dx / d * 1500; small.iy = dy / d * 1500;
+          this.events.push({ type: 'slip', by: big, b: small }); continue;
+        }
         small.alive = false;
         const gain = small.m * 0.85; big.m += gain; big.swallowed++; big.gulp = 1;
         for (let k = 0; k < 6; k++) {
@@ -217,7 +241,7 @@ export class World {
     const R = radiusOf(b.m), sight = R + 260 + sk * 340;
     const flipped = this.phase === 'flip';
     // sharp bots act on the rules that will apply by the time they arrive
-    const plan = sk > 0.7 && ((this.phase === 'warn' && this.left < 1.5) || (flipped && this.left < 1.3)) ? !flipped : flipped;
+    const plan = sk > 0.6 && ((this.phase === 'warn' && this.left < 1.5) || (flipped && this.left < 1.3)) ? !flipped : flipped;
     const fx = new Float32Array(16);
     let prey: Blob | null = null, pv = 0, threat = 0;
     for (const o of this.blobs) {
