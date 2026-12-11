@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#f6efe0" />
+    <meta name="description" content="Blob Arena: be a blob of wet paint. Swallow the smaller, dodge the bigger, and get ready for the Flip, when small eats big." />
+    <meta property="og:title" content="Blob Arena" />
+    <meta property="og:description" content="Swallow the smaller, dodge the bigger. Then the page flips, and small eats big." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Blob Arena</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="hud" class="hud" hidden>
+      <div class="card stats"><div><b id="size">20</b> <small>size</small></div><div class="dim"><span id="rank">#1</span> · <span id="ate">0</span> swallowed</div></div>
+      <div class="flipclock" id="clock"><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="25" /><circle id="ring" cx="30" cy="30" r="25" pathLength="100" /></svg><b id="clock-n">26</b><small id="clock-l">FLIP IN</small></div>
+      <ol class="card board" id="board"></ol>
+      <div class="banner" id="banner"></div>
+      <div class="toast" id="toast"></div>
+      <div class="btns"><button id="pause" type="button" aria-label="Pause">❚❚</button><button id="mute" type="button" aria-label="Sound"></button></div>
+      <button class="dash" id="dash" type="button" aria-label="Dash"><i></i><span>DASH</span></button>
+      <canvas id="map" width="160" height="160"></canvas>
+      <div class="stick" id="stick" hidden><i id="knob"></i></div>
+    </div>
+
+    <section class="overlay" id="menu">
+      <div class="panel">
+        <h1>Blob <em>Arena</em></h1>
+        <p class="tag">Swallow the smaller. Dodge the bigger.<br />Then the page <b>flips</b>, and small eats big.</p>
+        <div class="colors" id="colors" role="group" aria-label="Your colour"></div>
+        <div class="seg" id="levels"></div>
+        <p class="blurb" id="blurb"></p>
+        <button class="btn primary" id="play" type="button">Play</button>
+        <div class="row"><button class="btn" id="how-btn" type="button">How to play</button><button class="btn" id="sound-btn" type="button"></button></div>
+        <p class="best" id="best"></p>
+      </div>
+    </section>
+
+    <section class="overlay" id="how" hidden>
+      <div class="panel">
+        <h2>How to play</h2>
+        <ul>
+          <li class="touch-only"><b>Move:</b> drag a thumb anywhere. <b>Dash:</b> the button, or tap with a second finger.</li>
+          <li class="mouse-only"><b>Move:</b> point with the mouse, or use WASD or arrows. <b>Dash:</b> click or Space.</li>
+          <li><b>Read the faces.</b> Scared blobs are food. Angry ones with a red ring can eat you. Plain faces are too close to call, so you just bump.</li>
+          <li><b>Bigger is slower.</b> A dash spits out a little paint to shoot you forward.</li>
+          <li><b>The Flip.</b> The clock counts down to it. The page turns dark and for 9 seconds small eats big: take bites out of giants, and watch the little ones if you are a giant. Nobody can be finished off during a Flip.</li>
+          <li><b>Get clear before it ends.</b> Big eats small again about a second later.</li>
+        </ul>
+        <button class="btn primary" id="how-close" type="button">Got it</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="over" hidden>
+      <div class="panel">
+        <p class="why" id="why"></p>
+        <div class="score"><b id="o-size">0</b><small>biggest size</small></div>
+        <div class="stats3"><div><b id="o-rank"></b><small>best rank</small></div><div><b id="o-ate"></b><small>swallowed</small></div><div><b id="o-bites"></b><small>flip bites</small></div><div><b id="o-time"></b><small>time</small></div></div>
+        <p class="best" id="o-best"></p>
+        <button class="btn primary" id="again" type="button">Play again</button>
+        <button class="btn" id="to-menu" type="button">Menu</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="paused" hidden>
+      <div class="panel">
+        <h2>Paused</h2>
+        <button class="btn primary" id="resume" type="button">Resume</button>
+        <div class="row"><button class="btn" id="p-sound" type="button"></button><button class="btn" id="quit" type="button">End run</button></div>
+      </div>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
