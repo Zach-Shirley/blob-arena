@@ -64,14 +64,17 @@ function schedule() {
   }
 }
 
-let combo = 0, lastEat = 0;
+let combo = 0, lastEat = 0, lastSpit = 0;
 const go = (f: (t: number) => void) => { if (ctx && ctx.state === 'running' && sound !== 'off') f(ctx.currentTime); };
 export const sfx = {
   drop: () => go(t => { if (t - lastEat < 0.035) return; combo = t - lastEat < 0.7 ? Math.min(combo + 1, 14) : 0; lastEat = t; const f = hz(67 + PENTA[combo % 5] + 12 * Math.floor(combo / 5)); note(t, f * 0.8, 0.08, 0.13, 'sine', fx, f * 1.25); }),
   swallow: () => go(t => { note(t, 150, 0.16, 0.5, 'sine', fx, 420); note(t + 0.13, 330, 0.16, 0.4, 'sine', fx, 90); noise(t + 0.1, 0.12, 0.16, 900, fx); }),
   bite: () => go(t => { noise(t, 0.06, 0.4, 2200, fx); note(t, 520, 0.1, 0.25, 'square', fx, 180); note(t + 0.07, 780, 0.12, 0.16, 'triangle', fx, 1100); }),
   ouch: () => go(t => { note(t, 300, 0.25, 0.4, 'sawtooth', fx, 70); noise(t, 0.1, 0.3, 500, fx); }),
-  dash: () => go(t => { noise(t, 0.22, 0.4, 1300, fx); note(t, 240, 0.18, 0.16, 'sine', fx, 700); }),
+  split: () => go(t => { note(t, 260, 0.12, 0.35, 'sine', fx, 620); note(t + 0.06, 520, 0.14, 0.22, 'sine', fx, 980); noise(t, 0.12, 0.18, 1600, fx); }),
+  eject: () => go(t => { if (t - lastSpit < 0.07) return; lastSpit = t; note(t, 700, 0.06, 0.13, 'triangle', fx, 300); noise(t, 0.05, 0.1, 3000, fx); }),
+  pop: (v = 1) => go(t => { noise(t, 0.18, 0.5 * v, 2600, fx); note(t, 900, 0.09, 0.3 * v, 'square', fx, 120); note(t + 0.05, 180, 0.25, 0.3 * v, 'sine', fx, 60); }),
+  tackshot: () => go(t => { note(t, 320, 0.2, 0.3, 'sawtooth', fx, 1400); noise(t + 0.02, 0.15, 0.25, 4000, fx); }),
   tick: () => go(t => note(t, 880, 0.07, 0.22, 'triangle', fx)),
   flip: () => go(t => { note(t, 110, 0.7, 0.35, 'sawtooth', fx, 880); noise(t, 0.6, 0.3, 1800, fx); [57, 60, 64, 69].forEach((n, i) => note(t + 0.5 + i * 0.06, hz(n), 0.4, 0.2, 'square', fx)); }),
   unflip: () => go(t => [76, 72, 67, 60].forEach((n, i) => note(t + i * 0.08, hz(n), 0.3, 0.25, 'triangle', fx))),
