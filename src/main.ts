@@ -27,7 +27,7 @@ const bestKey = (m = mode, l = level) => m.id === 'flip' ? l.id : `${m.id}:${l.i
 
 let world = new World(level, seed(), mode), me: Blob | null = null;
 let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
-let bestRank = 99, deadAt = 0, focus = { x: SIZE / 2, y: SIZE / 2, r: 160 }, milestone = 0, lastTick = 0, killer = '', hold = 0, streak = 0, streakAt = -9, topped = 9, ejecting = false, timeUp = false;
+let bestRank = 99, deadAt = 0, focus = { x: SIZE / 2, y: SIZE / 2, r: 160 }, milestone = 0, lastTick = 0, killer = '', hold = 0, streak = 0, streakAt = -9, topped = 9, ejecting = false, timeUp = false, place = 0, oldBest = 0, overAt = 0;
 let runStickers: string[] = [];
 const touch = matchMedia('(pointer: coarse)').matches; if (touch) document.body.classList.add('touch');
 const fmt = (n: number) => Math.floor(n).toLocaleString('en-US');
@@ -77,7 +77,7 @@ function start() {
   initAudio(); setSound(sound);
   world = new World(level, seed(), mode); R.reset(); toastEnd = 0;
   me = world.addPlayer('You', color, skinIndex(skin));
-  bestRank = 99; milestone = 0; lastTick = 0; killer = ''; hold = 0; streak = 0; streakAt = -9; topped = 9; shown = 0; state = 'play'; pointer.on = false; ejecting = false; timeUp = false; runStickers = []; stickEnd();
+  bestRank = 99; milestone = 0; lastTick = 0; killer = ''; hold = 0; streak = 0; streakAt = -9; topped = 9; shown = 0; state = 'play'; pointer.on = false; ejecting = false; timeUp = false; place = 0; oldBest = best[bestKey()] ?? 0; runStickers = []; stickEnd();
   R.frame(me.x, me.y, radiusOf(me.m));
   games++; store.set('games', games);
   show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setFlip(false); setPlaying(true); boardT = 0;
@@ -90,15 +90,19 @@ function start() {
     [23, 'Big blobs that touch a tack burst into pieces'],
   ];
 }
+/** Also called when a run is interrupted, so closing the page mid-run keeps a new best */
+function saveBest() {
+  if (!me || state === 'menu' || state === 'over') return;
+  const size = Math.floor(me.peak), key = bestKey();
+  if (size > (best[key] ?? 0)) { best = { ...best, [key]: size }; store.set('best', best); }
+}
 function over() {
-  state = 'over'; if (!me) return;
+  saveBest(); state = 'over'; overAt = performance.now(); if (!me) return;
   ejecting = false;
-  const size = Math.floor(me.peak), key = bestKey(), old = best[key] ?? 0, rec = size > old;
-  if (rec) { best = { ...best, [key]: size }; store.set('best', best); }
+  const size = Math.floor(me.peak), old = oldBest, rec = size > old;
   if (games >= 3) earn('first');
-  const place = world.board.indexOf(me) + 1;
-  if (timeUp && me.alive && place > 0 && place <= 3) earn('podium');
-  $('why').textContent = timeUp && me.alive ? `Time! You finished #${place}` : killer ? `${killer} swallowed you` : 'Run ended';
+  if (timeUp && place <= 3) earn('podium');
+  $('why').textContent = timeUp ? `Time! You finished #${place}` : killer ? `${killer} swallowed you` : 'Run ended';
   $('o-size').textContent = fmt(size); $('o-rank').textContent = bestRank < 99 ? '#' + bestRank : '-'; $('o-kills').textContent = '' + me.kills;
   $('o-bites').textContent = mode.flip ? '' + me.bites : '' + me.most; $('o-bites-l').textContent = mode.flip ? 'flip bites' : 'most pieces';
   const s = Math.floor(world.time - me.born); $('o-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -108,11 +112,12 @@ function over() {
   $('hud').hidden = true; show('over'); setPlaying(false); if (rec && old) sfx.star();
 }
 function toMenu() { state = 'menu'; me = null; setPlaying(false); $('hud').hidden = true; show('menu'); fresh(); }
-function pause() { if (state !== 'play') return; state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); ejecting = false; show('paused'); }
+function pause() { if (state !== 'play') return; saveBest(); state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); ejecting = false; show('paused'); }
 function resume() { if (state !== 'paused') return; state = 'play'; initAudio(); setPlaying(true); show(null); last = performance.now(); (document.activeElement as HTMLElement | null)?.blur(); }
 $('play').onclick = start; $('again').onclick = start; $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
 $('quit').onclick = () => { if (state === 'paused' && me) { killer = ''; for (const c of me.cells) c.alive = false; me.alive = false; world.blobs = world.blobs.filter(b => b !== me); over(); } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); suspend(document.hidden); });
+addEventListener('pagehide', saveBest);
 // on a computer, a run pauses when the window loses focus or the cursor leaves it (say, onto another monitor)
 const hasMouse = matchMedia('(any-pointer: fine)').matches;
 const pauseAway = () => { if (hasMouse) pause(); };
@@ -158,7 +163,12 @@ scene.addEventListener('pointerdown', e => {
   stick.hidden = false; stick.style.left = sx + 'px'; stick.style.top = sy + 'px'; knob.style.transform = '';
 });
 addEventListener('pointermove', e => {
-  if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; return; }
+  if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true;
+    // with one mouse button already held, browsers report the others here instead of as pointerdown and pointerup
+    const down = state === 'play' && e.target === scene;
+    if (e.button === 0 && e.buttons & 1 && down) doSplit();
+    else if (e.button === 2) { ejecting = !!(e.buttons & 2) && down; if (ejecting) doEject(); }
+    return; }
   if (e.pointerId !== stickId) return;
   kx = e.clientX - sx; ky = e.clientY - sy; const d = Math.hypot(kx, ky);
   if (d > 56) { sx += kx * (1 - 56 / d); sy += ky * (1 - 56 / d); kx *= 56 / d; ky *= 56 / d; stick.style.left = sx + 'px'; stick.style.top = sy + 'px'; } // the stick follows the thumb
@@ -174,6 +184,7 @@ scene.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('blur', () => { keys.clear(); ejecting = false; });
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (state === 'over' && (e.code === 'Enter' || e.code === 'Space') && performance.now() - overAt < 600) { e.preventDefault(); return; } // still mashing split
   const a = document.activeElement, onButton = a instanceof HTMLButtonElement && a.offsetParent !== null;
   if (state === 'play') {
     if (/^Arrow|^Space$/.test(e.code)) e.preventDefault();
@@ -253,7 +264,7 @@ function events() {
       if (e.phase === 'flip') { banner('FLIP!', 'Small eats big'); sfx.flip(); R.shake = 8; }
       if (e.phase === 'settle') { banner('Back to normal', 'Big eats small'); sfx.unflip(); }
     } else if (e.type === 'timeup') {
-      if (state === 'play' && me) { timeUp = true; banner('Time!', `You finished #${world.board.indexOf(me) + 1}`); sfx.star(); state = 'dying'; deadAt = performance.now(); setPlaying(false); stickEnd(); }
+      if (state === 'play' && me?.alive) { timeUp = true; place = world.board.indexOf(me) + 1; banner('Time!', `You finished #${place}`); sfx.star(); state = 'dying'; deadAt = performance.now(); setPlaying(false); stickEnd(); }
     } else if (e.type === 'swallow') {
       const c = e.cell, r = radiusOf(c.m);
       R.gulp(e.eater, c); R.splat(c.x, c.y, r * 1.1, e.b.color);
@@ -267,7 +278,7 @@ function events() {
         if (e.final && e.leader) earn('regicide');
         if (me.kills >= 8) earn('glutton');
       }
-      if (e.b === me && e.final) { killer = e.by.name; state = 'dying'; deadAt = performance.now(); focus = { x: e.eater.x, y: e.eater.y, r: radiusOf(e.eater.m) }; sfx.die(); R.shake = 14; setPlaying(false); stickEnd(); ejecting = false; navigator.vibrate?.(80); }
+      if (e.b === me && e.final) { if (state !== 'play') continue; killer = e.by.name; state = 'dying'; deadAt = performance.now(); focus = { x: e.eater.x, y: e.eater.y, r: radiusOf(e.eater.m) }; sfx.die(); R.shake = 14; setPlaying(false); stickEnd(); ejecting = false; navigator.vibrate?.(80); }
       else if (e.b === me) { sfx.ouch(); R.text(c.x, c.y, '−' + Math.round(c.m), '#ff6b6b'); R.shake = 6; navigator.vibrate?.(30); }
     } else if (e.type === 'slip') {
       if (e.b === me) { toast('Slipped free! That was your one escape', 3000); sfx.ouch(); sfx.split(); hold = 0.1; R.shake = 12; R.ring(me.x, me.y, radiusOf(me.m) * 1.2, me.color); R.burst(me.x, me.y, me.color, 16, 320, 8); navigator.vibrate?.(60); }
