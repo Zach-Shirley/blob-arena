@@ -110,7 +110,7 @@ h2 { margin: 0 0 12px; font-size: 27px; font-weight: 900; }
 .stats3 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 0; } .stats3 b { display: block; font-size: 20px; } .stats3 small { font-size: 11px; }
 @media (max-width: 560px) {
   .book { grid-template-columns: 1fr; } .panel { padding: 18px 14px; }
-  .board { width: 118px; font-size: 11.5px; padding: 5px 7px; } .board .sc { font-size: 11px; } .board .n { width: 13px; } .board li { gap: 4px; }
+  .board { width: 118px; font-size: 11.5px; padding: 5px 7px; } .board .sc { font-size: 11px; } .board .n { width: 17px; } .board li { gap: 4px; }
   .stats { padding: 5px 9px; } .stats b { font-size: 21px; } .stats .dim { font-size: 11px; }
   .flipclock { margin-left: -31px; width: 62px; height: 62px; left: 49%; } .flipclock b { top: 24px; font-size: 20px; } .flipclock small { top: 13px; font-size: 7.5px; }
 }

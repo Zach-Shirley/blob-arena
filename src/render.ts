@@ -167,7 +167,7 @@ export class Renderer {
     if (bx > ax && by > ay && !this.off.has('stain')) { g.globalAlpha = flipped ? 0.35 : 0.5; if (this.off.has('smooth')) g.imageSmoothingEnabled = false; g.drawImage(this.stain, ax * q, ay * q, (bx - ax) * q, (by - ay) * q, ax, ay, bx - ax, by - ay); g.globalAlpha = 1; g.imageSmoothingEnabled = true; }
 
     let nd = 0;
-    if (this.off.has('drops')) { /* skip */ } else if (cam.z > 0.42) { for (const d of world.drops) if (on(d.x, d.y, 20)) { this.drop(d, t); nd++; } }
+    if (this.off.has('drops')) { /* skip */ } else if (cam.z > 0.42) { if (this.boosted?.alive) this.goldPaint(world, this.boosted, t); for (const d of world.drops) if (on(d.x, d.y, 20)) { this.drop(d, t); nd++; } }
     else { // zoomed far out: one batched path per colour is far cheaper than a sprite per drop
       for (let ci = 0; ci < COLORS.length; ci++) {
         g.beginPath();
@@ -226,6 +226,16 @@ export class Renderer {
     if (me && myMin) this.warnings(world, me, myMin);
   }
 
+  private goldPaint(world: World, b: Blob, t: number) {
+    const g = this.ctx, q = radiusOf(b.m) + 190; g.beginPath();
+    for (const d of world.drops) {
+      if (d.p || d.v <= 0) continue; const gap = Math.hypot(d.x - b.x, d.y - b.y); if (gap > q) continue;
+      const r = (11 + Math.sqrt(d.v) * 3 + Math.sin(t * 7 + d.x) * 1.2) * Math.min(1, (q - gap) / 60 + 0.3);
+      g.moveTo(d.x + r, d.y); g.arc(d.x, d.y, r, 0, 6.2832);
+    }
+    g.fillStyle = 'rgba(255,196,40,.38)'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#f0a91d'; g.stroke();
+  }
+
   /** red arrows at the rim for anything nearby, off screen, that could hurt you */
   private warnings(world: World, me: Blob, myMin: Cell) {
     const { ctx: g, cam, w, h } = this, m = 20;
@@ -246,6 +256,8 @@ export class Renderer {
   }
   /** the blob one place above the player: its name shows in gold */
   rival: Blob | null = null;
+  /** the player while catching up: paint near them is drawn bigger, in a gold ring */
+  boosted: Blob | null = null;
   private label(s: string, x: number, y: number, px: number, fill = '#fff') {
     const g = this.ctx; g.font = `800 ${px}px ui-rounded, 'Segoe UI', system-ui, sans-serif`; g.lineWidth = px * 0.22; g.strokeStyle = '#2a2340'; g.strokeText(s, x, y); g.fillStyle = fill; g.fillText(s, x, y);
   }
