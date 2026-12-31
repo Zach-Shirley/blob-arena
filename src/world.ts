@@ -16,6 +16,9 @@ export const COLORS = ['#e8483f', '#f2902b', '#f0bf1d', '#58b04a', '#1fa79b', '#
 export const radiusOf = (m: number) => 4.2 * Math.sqrt(m);
 export const speedOf = (m: number) => 250 * Math.pow(m / 20, -0.2);
 export const mergeTime = (m: number, k = 1) => k * (9 + m * 0.011);
+/** a player who starts far behind gets up to this many times more from the paint on the page, until they catch the pack */
+export const CATCH_UP = 3;
+const CATCH_MIN = 220, CATCH_CAP = 420, CATCH_PULL = 25; // ...or until they are this big; and how much further paint runs to them meanwhile
 const IMPULSE = 3.2;                                          // how fast a launch fades
 export const splitSpeed = (m: number) => 840 + radiusOf(m) * 2;
 /** roughly how far a freshly split half of a cell of mass m flies, centre to centre */
@@ -49,7 +52,7 @@ export interface Blob {
   cells: Cell[]; alive: boolean; m: number; x: number; y: number;
   tx: number; ty: number; thr: number; dx: number; dy: number;
   safe: number; escapes: number; bites: number; flipBites: number; swallowed: number; kills: number; peak: number; most: number; born: number;
-  ejectCd: number; splitCd: number;
+  ejectCd: number; splitCd: number; caught: boolean;
   think: number; chase: number; chaseT: number; skip: number; skipT: number; wander: number; feed: number; feedT: number;
 }
 export interface Drop { x: number; y: number; v: number; c: number; t: number; owner: number; vx: number; vy: number; p: boolean }
@@ -143,7 +146,7 @@ export class World {
     const b: Blob = {
       id: this.nid++, name: 'You', color: 0, skin: 0, bot: false, tiny: false, skill: 0.5, cells: [], alive: true, m, x: sx, y: sy,
       tx: sx + Math.cos(a) * 500, ty: sy + Math.sin(a) * 500, thr: 0, dx: Math.cos(a), dy: Math.sin(a),
-      safe: 0, escapes: 0, bites: 0, flipBites: 0, swallowed: 0, kills: 0, peak: m, most: 1, born: this.time, ejectCd: 0, splitCd: 0,
+      safe: 0, escapes: 0, bites: 0, flipBites: 0, swallowed: 0, kills: 0, peak: m, most: 1, born: this.time, ejectCd: 0, splitCd: 0, caught: true,
       think: this.rnd() * 0.4, chase: 0, chaseT: 0, skip: 0, skipT: 0, wander: a, feed: 0, feedT: 0, ...p,
     };
     b.cells = []; b.m = m; b.x = sx; b.y = sy; b.peak = m;
@@ -153,7 +156,7 @@ export class World {
 
   addPlayer(name: string, color: number, skin = 0) {
     this.mine = color; for (const b of this.blobs) if (b.color === color) b.color = this.hue();
-    const me = this.add({ name: name || 'You', color, skin, safe: 9, m: this.level.start, escapes: this.level.escapes });
+    const me = this.add({ name: name || 'You', color, skin, safe: 9, m: this.level.start, escapes: this.level.escapes, caught: false });
     for (let i = 0; i < 16; i++) { // something to eat right away
       const a = i / 16 * 6.283 + this.rnd() * 0.4, d = 110 + this.rnd() * 190;
       this.drop(me.x + Math.cos(a) * d, me.y + Math.sin(a) * d, i % 5 ? 1 : 2, i % COLORS.length);
@@ -179,6 +182,15 @@ export class World {
   private addTack(x?: number, y?: number, vx = 0, vy = 0, shooter = 0) {
     if (x === undefined || y === undefined) [x, y] = this.spot(260);
     this.tacks.push({ id: this.nid++, x, y, vx, vy, m: TACK_MASS, feeds: 0, shooter, spin: this.rnd() * 6.283 });
+  }
+
+  /** the size of the blob a third of the way down the board, within limits: everyone is small in the first seconds */
+  get catchGoal() { const L = this.board.filter(b => b.bot); return L.length < 6 ? 0 : clamp(L[Math.floor(L.length / 3)].m, CATCH_MIN, CATCH_CAP); }
+  /** how much more paint is worth to a player who is still far behind; it ends for good once they catch the pack */
+  catchUp(b: Blob) {
+    if (b.bot || b.caught) return 1;
+    const goal = this.catchGoal; if (b.m >= goal) { b.caught = true; return 1; }
+    return 1 + (CATCH_UP - 1) * Math.min(1, 1.6 * (1 - b.m / goal));
   }
 
   ranked() { return this.blobs.filter(b => b.alive && !b.tiny).sort((a, b) => b.m - a.m); }
@@ -333,14 +345,14 @@ export class World {
     const D = this.drops; let eaten = 0;
     for (const c of this.cells) {
       if (c.o.tiny) continue;
-      const r = radiusOf(c.m) + 6, q = r + 34, x0 = cellIx(c.x - q), x1 = cellIx(c.x + q), y0 = cellIx(c.y - q), y1 = cellIx(c.y + q);
+      const more = this.catchUp(c.o), r = radiusOf(c.m) + 6, q = r + 34 + (more > 1 ? CATCH_PULL : 0), x0 = cellIx(c.x - q), x1 = cellIx(c.x + q), y0 = cellIx(c.y - q), y1 = cellIx(c.y + q);
       for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) for (let i = this.head[gy * GN + gx]; i >= 0; i = this.next[i]) {
         const d = D[i]; if (d.v <= 0) continue;
         const dx = c.x - d.x, dy = c.y - d.y; if (dx > q || dx < -q || dy > q || dy < -q) continue;
         const g2 = dx * dx + dy * dy; if (g2 > q * q) continue;
         if (d.owner === c.o.id && this.time - d.t < (d.p ? 0.5 : 0.7)) continue;
         if (g2 > r * r) { if (!d.p || !(d.vx || d.vy)) { const gap = Math.sqrt(g2), k = 330 * dt / gap; d.x += dx * k; d.y += dy * k; } continue; } // wet paint runs together
-        c.m += d.v; c.gulp = Math.max(c.gulp, 0.35);
+        c.m += d.p ? d.v : d.v * more; c.gulp = Math.max(c.gulp, 0.35);
         this.events.push({ type: 'drop', b: c.o, v: d.v, c: d.c, x: d.x, y: d.y });
         if (!d.p) this.food--; d.v = 0; eaten++;
       }

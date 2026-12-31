@@ -77,7 +77,7 @@ function start() {
   initAudio(); setSound(sound);
   world = new World(level, seed(), mode); R.reset(); toastEnd = 0;
   me = world.addPlayer('You', color, skinIndex(skin));
-  bestRank = 99; milestone = 0; lastTick = 0; killer = ''; hold = 0; streak = 0; streakAt = -9; topped = 9; shown = 0; state = 'play'; pointer.on = false; ejecting = false; timeUp = false; place = 0; oldBest = best[bestKey()] ?? 0; runStickers = []; stickEnd();
+  bestRank = 99; placed = 99; placedAt = -9; milestone = 0; lastTick = 0; killer = ''; hold = 0; streak = 0; streakAt = -9; topped = 9; shown = 0; state = 'play'; pointer.on = false; ejecting = false; timeUp = false; place = 0; oldBest = best[bestKey()] ?? 0; runStickers = []; stickEnd();
   R.frame(me.x, me.y, radiusOf(me.m));
   games++; store.set('games', games);
   show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setFlip(false); setPlaying(true); boardT = 0;
@@ -211,6 +211,7 @@ function aim() {
 }
 
 // ---------- HUD ----------
+let placed = 99, placedAt = -9; // places won so far this run
 let tips: [number, string][] = [], toastEnd = 0, boardT = 0, shown = 0;
 function toast(s: string, ms = 3000) { $('toast').textContent = s; $('toast').classList.add('show'); toastEnd = performance.now() + ms; }
 function banner(big: string, small: string) { const b = $('banner'); b.innerHTML = `${big}<small>${small}</small>`; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
@@ -238,6 +239,14 @@ function hud(dt: number) {
     bestRank = Math.min(bestRank, i + 1);
     if (i < 3 && i < topped && state === 'play') { if (world.time - me.born > 4) { topped = i; toast(i ? `You’re #${i + 1}!` : 'You’re #1! Keep the crown', 2000); sfx.star(); if (!i) { earn('crown'); if (level.id === 'hard') earn('hardcrown'); } } }
   } }
+  const ahead = i > 0 ? L[i - 1] : null; R.rival = state === 'play' ? ahead : null; $('next').hidden = !ahead;
+  if (ahead) { $('next-name').textContent = `Next: ${ahead.name}`; $('next-bar').style.width = `${clamp(me.m / ahead.m, 0.04, 1) * 100}%`; }
+  const more = world.catchUp(me), was = !$('catch').hidden; $('catch').hidden = more <= 1; $('catch').textContent = `Catch-up ×${more.toFixed(more > 3.95 ? 0 : 1)}`;
+  if (was && more <= 1 && me.caught && state === 'play') { toast(`Caught up! You’re #${i + 1}`, 2000); sfx.star(); R.ring(me.x, me.y, radiusOf(me.m) * 1.3, '#ffd02e'); }
+  if (i >= 0 && state === 'play') { // places won pop up over you, a few at a time
+    if (placed === 99) { placed = i + 1; placedAt = world.time; }
+    else if (i + 1 < placed && world.time - placedAt > 1.2) { const up = placed - i - 1; placed = i + 1; placedAt = world.time; R.text(me.x, me.y - radiusOf(me.m), `▲ #${i + 1}`, up > 2 ? '#ffd94a' : '#b8f5a6'); }
+  }
   for (const id of ['board', 'stats']) { // see-through when you are underneath
     const r = $(id).getBoundingClientRect(), x = (me.x - R.cam.x) * R.cam.z + R.w / 2, y = (me.y - R.cam.y) * R.cam.z + R.h / 2, q = radiusOf(me.m) * R.cam.z + 14;
     $(id).classList.toggle('thin', x > r.left - q && x < r.right + q && y > r.top - q && y < r.bottom + q);

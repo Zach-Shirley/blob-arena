@@ -244,6 +244,8 @@ export class Renderer {
       g.fillStyle = '#e8283a'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); g.moveTo(u, 0); g.lineTo(-u * 0.7, u); g.lineTo(-u * 0.25, 0); g.lineTo(-u * 0.7, -u); g.closePath(); g.stroke(); g.fill(); g.restore();
     }
   }
+  /** the blob one place above the player: its name shows in gold */
+  rival: Blob | null = null;
   private label(s: string, x: number, y: number, px: number, fill = '#fff') {
     const g = this.ctx; g.font = `800 ${px}px ui-rounded, 'Segoe UI', system-ui, sans-serif`; g.lineWidth = px * 0.22; g.strokeStyle = '#2a2340'; g.strokeText(s, x, y); g.fillStyle = fill; g.fillText(s, x, y);
   }
@@ -334,7 +336,7 @@ export class Renderer {
     }
     if (crown) { const y = c.y - R * 1.12, k = Math.max(R * 0.34, 10 / z); g.fillStyle = '#f7c62f'; g.strokeStyle = '#2a2340'; g.lineWidth = k * 0.12; g.lineJoin = 'round'; g.beginPath(); g.moveTo(c.x - k, y); g.lineTo(c.x - k, y - k * 0.9); g.lineTo(c.x - k * 0.5, y - k * 0.4); g.lineTo(c.x, y - k * 1.1); g.lineTo(c.x + k * 0.5, y - k * 0.4); g.lineTo(c.x + k, y - k * 0.9); g.lineTo(c.x + k, y); g.closePath(); g.fill(); g.stroke(); }
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-    if (head && px > 13 && !o.tiny) { const f = clamp(px * 0.34, 13, 24) / z; this.label(o === me ? `${Math.floor(o.m)}` : `${o.name} ${Math.floor(o.m)}`, c.x, c.y + R + f * 0.95, f); }
+    if (head && px > 13 && !o.tiny) { const f = clamp(px * 0.34, 13, 24) / z; this.label(o === me ? `${Math.floor(o.m)}` : `${o.name} ${Math.floor(o.m)}`, c.x, c.y + R + f * 0.95, f, o === this.rival ? '#ffd02e' : '#fff'); }
   }
   private pts: number[] = [];
 

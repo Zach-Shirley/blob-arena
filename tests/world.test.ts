@@ -17,6 +17,17 @@ describe('growing', () => {
   it('big blobs slowly dry out', () => { const { w, a } = solo(2000); step(w, 10); expect(a.m).toBeLessThan(1970); expect(a.m).toBeGreaterThan(1900); });
   it('small blobs do not dry out', () => { const { w, a } = solo(50); step(w, 10); expect(a.m).toBeCloseTo(50, 5); });
 });
+describe('catching up', () => {
+  it('paint is worth more to a player far behind, never to bots, and it ends for good', () => {
+    const w = new World(LEVELS[1], 4), me = w.addPlayer('me', 0), bot = w.blobs.find(b => b.bot && !b.tiny)!;
+    w.board.filter(b => b.bot).forEach(b => { b.m = 300; });
+    expect(w.catchGoal).toBe(300); expect(w.catchUp(bot)).toBe(1);
+    expect(w.catchUp(me)).toBeCloseTo(3, 1);
+    me.m = 250; expect(w.catchUp(me)).toBeGreaterThan(1); expect(w.catchUp(me)).toBeLessThan(2);
+    me.m = 301; expect(w.catchUp(me)).toBe(1); me.m = 40; expect(w.catchUp(me)).toBe(1);
+  });
+  it('is off on an empty page', () => { const w = new World(empty, 3); expect(w.catchUp(w.addPlayer('me', 0))).toBe(1); });
+});
 describe('swallowing', () => {
   it('the bigger swallows the smaller', () => { const { w, a, b } = pair(100, 40); w.step(1 / 60); expect(b.alive).toBe(false); expect(a.m).toBeCloseTo(134, 0); expect(a.swallowed).toBe(1); expect(a.kills).toBe(1); });
   it('near-equals bump instead', () => { const { w, a, b } = pair(100, 92, 20); step(w, 1); expect(a.alive && b.alive).toBe(true); expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(40); });
